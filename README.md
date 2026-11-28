@@ -1,5 +1,7 @@
 # 9GTv
 
+© RNK 9G5AR RadioSport
+
 Android terrestrial digital TV (DVB-T / DVB-T2) player for RTL-SDR dongles
 (RTL-SDR Blog **V3**, R820T2 tuner), connected via USB-OTG.
 
@@ -24,6 +26,57 @@ Android terrestrial digital TV (DVB-T / DVB-T2) player for RTL-SDR dongles
   stuck or erroring out on a single bad station -- cheaply, on the same
   driver session, when the failure happened before playback ever started,
   falling back to a full session reopen only when it didn't.
+- **Station drum.** The stored-station list on the main screen is a rotating
+  drum (ported from the 9G Antenna app's "Types" drum) instead of a flat
+  list. The stations sit on the surface of a cylinder seen through a window
+  that shows three at a time (previous / selected / next). Swipe up/down to
+  rotate; a flick keeps it spinning with inertia and a detent spring clicks
+  the nearest station into the slot (a touch catches a spinning drum, a tap
+  on a side station steps to it, a tap on the centre station -- or the
+  **Watch** button -- opens it, exactly like tapping a row used to).
+  ▲ Prev / Next ▼, D-pad up/down + Enter and TalkBack actions do the same.
+  A light haptic tick marks each station passing the slot, a firmer click
+  marks the lock, and a buzz marks an end stop; the same events are mirrored
+  on screen (flicking side pawls, a small thud), and a *Haptics* chip turns
+  the vibration off (remembered). The drum reopens on the station you last
+  settled on. While a scan is running the drum can still be turned to
+  browse, but opening a station stays disabled (the scan owns the tuner), and
+  stations found mid-scan are appended without disturbing a drum you are
+  spinning. Code: `drum/DrumPhysics.kt` (pure Kotlin, unit-tested by
+  `DrumPhysicsTest`, run with `./gradlew testDebugUnitTest`),
+  `drum/ChannelDrumView.kt` (custom View: drawing + gestures) and
+  `drum/ChannelDrumPanel.kt` (drum + controls, same submit / addIfNew /
+  snapshot / setClicksEnabled API the old `ChannelAdapter` had).
+- **Live signal meter.** The space under the station drum shows the signal of
+  whichever station is in the drum's slot, continuously (about five updates a
+  second), as a segmented bar: one segment per dB of SNR, 0-30 dB. A white
+  marker on the bar is the **minimum SNR needed to view the channel** (DVB-T
+  16 dB, DVB-T2 18 dB), segments below it light amber and from it on green, and
+  an outlined segment holds the recent **peak** (4 s) so two antenna positions
+  can be compared. Above the bar a verdict reads NO SIGNAL / NO LOCK / WEAK
+  (locked but under the minimum) / VIEWABLE / STRONG (4 dB of headroom); below
+  it the numbers: SNR, the minimum and the driver's RF %. Turn the drum and the
+  tuner retunes in place once it rests on a station. A **Stop / Start** button
+  on the card turns the meter off and on (remembered).
+  How it works with the single-client driver: while the main screen is showing
+  and nothing else needs the tuner, `signal/SignalMonitor` holds one driver
+  session (control socket for tune + status, transfer socket connected and
+  drained so the driver's 60 s accept timeout does not end the session). Scan,
+  Watch and Start IPTV server first close it cleanly and wait until the driver's
+  old session is really gone; the meter reopens a couple of seconds after the
+  scan / stream / player is done, and stops whenever the screen is hidden.
+  While it runs the dongle stays powered and the driver's foreground
+  notification stays up. If no tuner can be opened the card says so and does
+  not retry until you press Start or plug a dongle in.
+  Limits to know about: the meter is SNR, not raw antenna power, and the RTL2832
+  front end only reports SNR / RF once its demodulator has acquired the
+  signal, so it reads NO SIGNAL until the antenna is good enough for that. The
+  minimums are for the common broadcast modes (64-QAM 2/3 / 256-QAM 2/3), since
+  the driver does not report the station's modulation; they are constants in
+  `signal/SignalQuality.kt`. Code: `signal/SignalQuality.kt` (pure Kotlin,
+  unit-tested by `SignalQualityTest`), `signal/SignalMonitor.kt`,
+  `signal/SignalMeterView.kt` (the bar) and the card in
+  `drum/ChannelDrumPanel.kt`.
 - **Channel scanning** across a configurable frequency range: tries DVB-T2
   first at each frequency and falls back to DVB-T, storing every channel
   with a locked signal and a discoverable video PID.
@@ -156,4 +209,22 @@ IDE's bundled Gradle.
 ./gradlew assembleDebug
 ```
 
-© RNK 9G5AR RadioSport
+## Distribution note
+
+The upstream driver project's own README explicitly warns that Google
+Play has suspended DVB-T-capable apps in the past over copyright-related
+policy concerns, and recommends not including TV screenshots and being
+explicit that the app bundles no content of its own (all content is
+whatever the user's antenna picks up over the air). 9GTv follows the same
+guidance and is intended primarily for sideloading / F-Droid-style
+distribution rather than Play Store.
+
+## License
+
+GPLv2+. This project now directly bundles GPLv2+-licensed source
+(`:usbxfer`, `:drivers`, `:dvbservice`) from AndroidDvbDriver, so the
+whole app -- not just the driver portion -- must be distributed under
+GPLv2+ terms. See the COPYING conventions of the upstream project
+(https://github.com/signalwareltd/AndroidDvbDriver) for details before
+redistributing, and keep the copyright headers in the vendored module
+sources intact.
